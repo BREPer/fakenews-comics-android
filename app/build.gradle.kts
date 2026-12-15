@@ -15,7 +15,7 @@ android {
         applicationId = "com.fakenews.comics"
         minSdk = 30
         targetSdk = 36
-        versionCode = 8
+        versionCode = 9
         versionName = "0.1.0"
         // 不显式指定会回落到已废弃的 android.test.InstrumentationTestRunner，
         // 它找不到 JUnit4 的 @Test，表现为「0 tests + 进程崩溃」
