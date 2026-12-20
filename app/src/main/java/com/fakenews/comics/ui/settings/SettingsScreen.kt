@@ -485,10 +485,14 @@ private fun BackupSection(
 }
 
 /**
- * 登录保护（单账号门禁）。默认关闭 —— 升级不打断现有用户；开启后所有页面需登录。
+ * 登录保护（单账号门禁）。2.1.7 起服务端默认开启，首次访问先设账号；用户可在此显式关闭。
  *
  * 一个不能省的顺序：**没设过密码不能直接开**，否则等于把自己锁在门外。
  * 这时先把表单打开、填完密码再连带开启（`enableAfter`）。
+ *
+ * 门禁关闭后服务端会清空全部会话（`authenticated=false`）：此时改密 / 重新开启都
+ * 需要输入当前密码证明身份（服务端校验，与登录共用失败限流），避免局域网内任何人
+ * 匿名改密或开门禁把主人锁在外面。
  */
 @Composable
 private fun AuthSection(state: SettingsUiState, vm: SettingsViewModel) {
@@ -498,9 +502,16 @@ private fun AuthSection(state: SettingsUiState, vm: SettingsViewModel) {
         var user by rememberSaveable { mutableStateOf("") }
         var pass1 by rememberSaveable { mutableStateOf("") }
         var pass2 by rememberSaveable { mutableStateOf("") }
+        var currentPwd by rememberSaveable { mutableStateOf("") }
+        var enablePwdOpen by rememberSaveable { mutableStateOf(false) }
+        var enablePwd by rememberSaveable { mutableStateOf("") }
         var localError by rememberSaveable { mutableStateOf("") }
 
         val enabled = state.auth?.enabled == true
+        val hasCred = state.auth?.hasCredential == true
+        val authed = state.auth?.authenticated == true
+        // 门禁关闭且无会话：改密 / 重开保护都需要当前密码证明身份
+        val needCurrentPwd = hasCred && !enabled && !authed
         ToggleRow(
             label = "启用登录保护",
             // Web：`已开启${isAuthed && auth.username ? ` · 当前用户 ${auth.username}` : ''}`
@@ -516,16 +527,66 @@ private fun AuthSection(state: SettingsUiState, vm: SettingsViewModel) {
                 localError = ""
                 if (!next) {
                     vm.setAuthEnabled(false)
-                } else if (state.auth?.hasCredential != true) {
+                } else if (!hasCred) {
                     // 没设过密码不能直接开：否则把自己锁在外面（服务端也会拒）
                     formOpen = true
                     enableAfter = true
                     user = user.ifBlank { "admin" }
+                } else if (needCurrentPwd) {
+                    // 门禁关闭且没有会话：重新开启会补发会话，必须先证明身份
+                    enablePwdOpen = true
+                    enablePwd = ""
+                    localError = ""
                 } else {
                     vm.setAuthEnabled(true)
                 }
             },
         )
+
+        if (enablePwdOpen) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                FormInput(
+                    value = enablePwd,
+                    onValueChange = { enablePwd = it },
+                    placeholder = "当前密码（确认是你本人）",
+                    password = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (localError.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(localError, fontSize = 11.sp, color = ToastErrorRed)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BrandButton(
+                        text = if (state.authBusy) "开启中…" else "确认开启",
+                        onClick = {
+                            when {
+                                enablePwd.isEmpty() -> localError = "请输入当前密码"
+                                else -> {
+                                    localError = ""
+                                    val pwd = enablePwd
+                                    enablePwdOpen = false
+                                    enablePwd = ""
+                                    vm.setAuthEnabled(true, currentPassword = pwd)
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = !state.authBusy,
+                    )
+                    GhostButton(
+                        text = "取消",
+                        onClick = {
+                            enablePwdOpen = false
+                            enablePwd = ""
+                            localError = ""
+                        },
+                        small = true,
+                    )
+                }
+            }
+        }
 
         RowDivider()
         Row(
@@ -536,19 +597,23 @@ private fun AuthSection(state: SettingsUiState, vm: SettingsViewModel) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (state.auth?.hasCredential == true) "修改用户名 / 密码" else "设置用户名 / 密码",
+                    if (hasCred) "修改用户名 / 密码" else "设置用户名 / 密码",
                     fontSize = 14.sp,
                     color = LocalInk.current.ink100,
                 )
                 Text(
-                    "至少 6 位；修改后会踢掉其它设备的登录",
+                    if (needCurrentPwd) {
+                        "至少 6 位；登录保护已关闭，修改前需输入当前密码"
+                    } else {
+                        "至少 6 位；修改后会踢掉其它设备的登录"
+                    },
                     fontSize = 11.sp,
                     color = LocalInk.current.ink500,
                 )
             }
             Spacer(Modifier.width(16.dp))
             GhostButton(
-                text = if (formOpen) "收起" else if (state.auth?.hasCredential == true) "修改" else "设置",
+                text = if (formOpen) "收起" else if (hasCred) "修改" else "设置",
                 onClick = {
                     formOpen = !formOpen
                     localError = ""
@@ -556,6 +621,7 @@ private fun AuthSection(state: SettingsUiState, vm: SettingsViewModel) {
                     user = state.auth?.username ?: "admin"
                     pass1 = ""
                     pass2 = ""
+                    currentPwd = ""
                 },
                 small = true, // Web：px-3 py-1.5 text-xs
             )
@@ -573,6 +639,16 @@ private fun AuthSection(state: SettingsUiState, vm: SettingsViewModel) {
                     placeholder = "用户名",
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (needCurrentPwd) {
+                    Spacer(Modifier.height(8.dp))
+                    FormInput(
+                        value = currentPwd,
+                        onValueChange = { currentPwd = it },
+                        placeholder = "当前密码",
+                        password = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 FormInput(
                     value = pass1,
@@ -599,17 +675,20 @@ private fun AuthSection(state: SettingsUiState, vm: SettingsViewModel) {
                     onClick = {
                         when {
                             user.isBlank() -> localError = "请输入用户名"
+                            needCurrentPwd && currentPwd.isEmpty() -> localError = "请输入当前密码"
                             pass1.length < 6 -> localError = "密码至少 6 位"
                             pass1 != pass2 -> localError = "两次输入的密码不一致"
                             else -> {
                                 localError = ""
                                 val pwd = pass1
                                 val after = enableAfter
+                                val cur = if (needCurrentPwd) currentPwd else null
                                 formOpen = false
                                 enableAfter = false
                                 pass1 = ""
                                 pass2 = ""
-                                vm.setCredentials(user, pwd, after)
+                                currentPwd = ""
+                                vm.setCredentials(user, pwd, after, cur)
                             }
                         }
                     },

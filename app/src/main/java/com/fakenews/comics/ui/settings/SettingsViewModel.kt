@@ -457,12 +457,14 @@ class SettingsViewModel @Inject constructor(
     // ---- 登录保护 ----
 
     /** 开关登录保护。开启前必须已经设过密码，否则等于把自己锁在门外（服务端也会拒）。 */
-    fun setAuthEnabled(enabled: Boolean) {
+    fun setAuthEnabled(enabled: Boolean, currentPassword: String? = null) {
         if (_state.value.authBusy) return
         _state.update { it.copy(authBusy = true) }
         viewModelScope.launch {
             try {
-                runner.call { api.setAuthEnabled(AuthEnabledBody(enabled)) }
+                runner.call {
+                    api.setAuthEnabled(AuthEnabledBody(enabled, currentPassword = currentPassword))
+                }
                 val auth = runCatchingCancellable { api.authStatus() }
                 _state.update { it.copy(authBusy = false, auth = auth ?: it.auth) }
                 _messages.send(UiMessage.ok(if (enabled) "已开启登录保护" else "已关闭登录保护"))
@@ -470,7 +472,12 @@ class SettingsViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _state.update { it.copy(authBusy = false) }
-                _messages.send(UiMessage.err("设置失败：${e.message ?: "未知错误"}"))
+                val msg = e.message ?: "未知错误"
+                _messages.send(
+                    UiMessage.err(
+                        "设置失败：" + if (msg.contains("current password")) "当前密码不正确" else msg,
+                    ),
+                )
             }
         }
     }
@@ -480,15 +487,29 @@ class SettingsViewModel @Inject constructor(
      *
      * 改完服务端会踢掉全部会话，但同时给这一次请求补发新 cookie（否则用户改完自己被踢），
      * OkHttp 的 CookieJar 会自动存下，客户端不必另行处理。
+     *
+     * @param currentPassword 门禁关闭且未登录时改密，用当前密码证明身份
      */
-    fun setCredentials(username: String, password: String, enableAfter: Boolean = false) {
+    fun setCredentials(
+        username: String,
+        password: String,
+        enableAfter: Boolean = false,
+        currentPassword: String? = null,
+    ) {
         if (_state.value.credentialsBusy) return
         _state.update { it.copy(credentialsBusy = true) }
         viewModelScope.launch {
             try {
-                runner.call { api.setCredentials(CredentialsBody(username.trim(), password)) }
+                runner.call {
+                    api.setCredentials(
+                        CredentialsBody(username.trim(), password, currentPassword = currentPassword),
+                    )
+                }
                 if (enableAfter) {
-                    runner.call { api.setAuthEnabled(AuthEnabledBody(true)) }
+                    // 首次设号后连带开启：门禁原本关闭时没有会话，用刚设的新密码证明身份
+                    runner.call {
+                        api.setAuthEnabled(AuthEnabledBody(true, currentPassword = password))
+                    }
                 }
                 val auth = runCatchingCancellable { api.authStatus() }
                 _state.update { it.copy(credentialsBusy = false, auth = auth ?: it.auth) }
@@ -497,7 +518,12 @@ class SettingsViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _state.update { it.copy(credentialsBusy = false) }
-                _messages.send(UiMessage.err("保存失败：${e.message ?: "未知错误"}"))
+                val msg = e.message ?: "未知错误"
+                _messages.send(
+                    UiMessage.err(
+                        "保存失败：" + if (msg.contains("current password")) "当前密码不正确" else msg,
+                    ),
+                )
             }
         }
     }

@@ -108,12 +108,16 @@ data class ScanStatusDto(
 data class CredentialsBody(
     val username: String,
     val password: String,
+    /** 门禁关闭且未登录时改密：用当前密码证明身份（服务端校验，与登录共用失败限流） */
+    val currentPassword: String? = null,
 )
 
 /** PUT /api/auth/enabled */
 @Serializable
 data class AuthEnabledBody(
     val enabled: Boolean,
+    /** 门禁关闭且未登录时重新开启：用当前密码证明身份（服务端校验） */
+    val currentPassword: String? = null,
 )
 
 @Serializable

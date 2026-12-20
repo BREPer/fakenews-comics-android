@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -50,6 +51,7 @@ fun LoginScreen(
 
     val ink = LocalInk.current
     val cardShape = RoundedCornerShape(16.dp)
+    val setup = state.setupMode
     Column(
         modifier = Modifier
             // Web：`min-h-dvh bg-ink-950 px-4` 全屏居中
@@ -80,50 +82,84 @@ fun LoginScreen(
             // 登录页也请吉祥物出场（Web Login.tsx 的 Mascot kind="login"）
             Mascot(MascotKind.LOGIN, size = 112.dp) // Web h-28
             Spacer(Modifier.height(8.dp)) // gap-2
-            // Web：`text-base font-semibold text-ink-300`
-            Text(
-                "登录肥牛漫画",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = ink.ink300,
-            )
-            Spacer(Modifier.height(4.dp))
-            // Web：`text-xs text-ink-500`「这台设备已开启登录保护」
-            Text(
-                "这台设备已开启登录保护",
-                fontSize = 12.sp,
-                color = ink.ink500,
-            )
-            Spacer(Modifier.height(24.dp)) // Web 头部 mb-6
+            if (state.checking) {
+                // 正在查询服务端认证状态：先不画表单，避免普通登录表单闪一下再变设号表单
+                Text(
+                    "正在检查登录状态…",
+                    fontSize = 12.sp,
+                    color = ink.ink500,
+                )
+            } else {
+                // Web：`text-base font-semibold text-ink-300`
+                Text(
+                    if (setup) "首次使用 · 创建管理员账号" else "登录肥牛漫画",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ink.ink300,
+                )
+                Spacer(Modifier.height(4.dp))
+                // Web：`text-xs text-ink-500`
+                Text(
+                    if (setup) "首次进入漫画库前，请先设置登录用户名和密码" else "这台设备已开启登录保护",
+                    fontSize = 12.sp,
+                    color = ink.ink500,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(24.dp)) // Web 头部 mb-6
 
-            // Web 的输入框是「标签在上 + `.input`（14sp、12dp 圆角、ink-900 底、
-            // 1dp ink-800 环、聚焦 2dp 品牌环）」，见 common/FormControls.kt
-            FormField(
-                label = "用户名",
-                value = state.username,
-                onValueChange = vm::onUsernameChange,
-            )
-            Spacer(Modifier.height(12.dp)) // Web 第一个 label 的 mb-3
-            FormField(
-                label = "密码",
-                value = state.password,
-                onValueChange = vm::onPasswordChange,
-                isPassword = true,
-                imeAction = ImeAction.Done,
-                onImeAction = vm::login,
-            )
-            state.error?.let {
-                Spacer(Modifier.height(12.dp))
-                // Web：`text-xs text-red-400`（12px），裸 Text 会落到 bodyLarge 16sp
-                Text(it, fontSize = 12.sp, color = ToastErrorRed)
+                // Web 的输入框是「标签在上 + `.input`（14sp、12dp 圆角、ink-900 底、
+                // 1dp ink-800 环、聚焦 2dp 品牌环）」，见 common/FormControls.kt
+                FormField(
+                    label = "用户名",
+                    value = state.username,
+                    onValueChange = vm::onUsernameChange,
+                )
+                Spacer(Modifier.height(12.dp)) // Web 第一个 label 的 mb-3
+                FormField(
+                    label = "密码",
+                    value = state.password,
+                    onValueChange = vm::onPasswordChange,
+                    placeholder = if (setup) "至少 6 位" else null,
+                    isPassword = true,
+                    imeAction = if (setup) ImeAction.Next else ImeAction.Done,
+                    onImeAction = { if (!setup) vm.login() },
+                )
+                if (setup) {
+                    Spacer(Modifier.height(12.dp))
+                    FormField(
+                        label = "确认密码",
+                        value = state.password2,
+                        onValueChange = vm::onPassword2Change,
+                        placeholder = "再输一次密码",
+                        isPassword = true,
+                        imeAction = ImeAction.Done,
+                        onImeAction = vm::login,
+                    )
+                }
+                state.error?.let {
+                    Spacer(Modifier.height(12.dp))
+                    // Web：`text-xs text-red-400`（12px），裸 Text 会落到 bodyLarge 16sp
+                    Text(it, fontSize = 12.sp, color = ToastErrorRed, textAlign = TextAlign.Center)
+                }
+                Spacer(Modifier.height(16.dp)) // Web 密码块的 mb-4
+                FormSubmit(
+                    text = if (setup) "创建账号并进入" else "登录",
+                    busyText = if (setup) "创建中…" else "登录中…",
+                    busy = state.submitting,
+                    onClick = vm::login,
+                )
+                if (setup) {
+                    Spacer(Modifier.height(12.dp))
+                    // Web：`mt-3 text-center text-[11px] leading-relaxed text-ink-500`
+                    Text(
+                        "账号仅保存在本机；之后可在「设置 → 登录保护」修改账号密码或关闭登录保护",
+                        fontSize = 11.sp,
+                        lineHeight = 17.sp,
+                        color = ink.ink500,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
-            Spacer(Modifier.height(16.dp)) // Web 密码块的 mb-4
-            FormSubmit(
-                text = "登录",
-                busyText = "登录中…",
-                busy = state.submitting,
-                onClick = vm::login,
-            )
             TextButton(onClick = onChangeServer, modifier = Modifier.padding(top = 4.dp)) {
                 // Web 没有这一项（浏览器里换服务器只需改地址栏）；Android 必须留入口
                 Text("更换服务器", fontSize = 12.sp, color = ink.ink500)

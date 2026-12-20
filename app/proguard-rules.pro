@@ -28,5 +28,12 @@
 -keep,allowobfuscation,allowshrinking class retrofit2.Response
 -keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
 
+# 响应 DTO 必须整包 keep：只出现在 `Response<ApiEnvelope<T>>` 类型参数里的 DTO（例如
+# LoginResultDto、AuthEnabledDto）代码里没有直接引用，R8 会把它们当死代码删掉，
+# 方法泛型签名随之退化成 `ApiEnvelope<Object>`，运行时 Retrofit 创建 converter 直接抛
+# `Unable to create converter for ApiEnvelope<java.lang.Object>`（vc10 在模拟器上实测到：
+# 登录错误密码的 401 路径一触发就报错）。DTO 本身也靠反射/serializer 反序列化，一并保留。
+-keep class com.fakenews.comics.data.model.** { *; }
+
 # security-crypto 依赖的 Tink 只在类注解里引用 errorprone，运行时不需要这个类
 -dontwarn com.google.errorprone.annotations.Immutable
